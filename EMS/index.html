@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Meter Monitoring</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f5f7fa;color:#202124}
+.layout{display:flex;min-height:100vh}
+.sidebar{width:280px;background:#fff;border-right:1px solid #ddd;padding:22px;position:sticky;top:0;height:100vh;overflow:auto}
+.main{flex:1;padding:28px;max-width:1600px;margin:auto;width:100%}
+h1,h2,h3{margin-top:0}
+h1{font-size:30px}.caption{color:#666;margin-bottom:20px}
+.divider{border:0;border-top:1px solid #ddd;margin:20px 0}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input,select,button{width:100%;padding:9px;border:1px solid #ccc;border-radius:6px;background:white}
+button{cursor:pointer;font-weight:600}
+button:hover{background:#f0f0f0}
+.tabs{display:flex;gap:5px;border-bottom:1px solid #ddd;margin:22px 0}
+.tab-button{width:auto;border:0;border-radius:6px 6px 0 0;padding:12px 18px}
+.tab-button.active{background:#e8f0fe}
+.tab{display:none}.tab.active{display:block}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:18px;margin-bottom:18px}
+.metric-label{color:#666;font-size:14px}.metric-value{font-size:25px;font-weight:700;margin-top:8px}
+.phase-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:25px}
+.alert{padding:12px 15px;border-radius:7px;margin:8px 0;background:#fff3cd}
+.success{padding:12px 15px;border-radius:7px;margin:8px 0;background:#d1e7dd}
+.info{padding:12px 15px;border-radius:7px;margin:8px 0;background:#cff4fc}
+.error{padding:12px 15px;border-radius:7px;margin:8px 0;background:#f8d7da}
+.warning{padding:12px 15px;border-radius:7px;margin:8px 0;background:#fff3cd}
+table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}
+th,td{border:1px solid #ddd;padding:7px;text-align:left;white-space:nowrap}
+th{background:#f1f3f4;position:sticky;top:0}
+.table-wrap{overflow:auto;max-height:550px;border:1px solid #ddd;border-radius:6px}
+details{background:#fff;border:1px solid #ddd;border-radius:7px;padding:12px;margin:15px 0}
+summary{cursor:pointer;font-weight:600}
+.chart-box{background:#fff;border:1px solid #ddd;border-radius:10px;padding:18px;margin-bottom:20px;height:360px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.progress{height:8px;background:#ddd;border-radius:5px;overflow:hidden;margin:10px 0}
+.progress-bar{height:100%;width:0;background:#2675e8}
+.small{font-size:13px;color:#666}
+@media(max-width:1000px){.sidebar{width:230px}.grid4{grid-template-columns:repeat(2,1fr)}.phase-grid,.grid3{grid-template-columns:1fr}.row{grid-template-columns:1fr}}
+@media(max-width:700px){.layout{display:block}.sidebar{width:100%;height:auto;position:relative}.grid4{grid-template-columns:1fr}.main{padding:15px}}
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="sidebar">
+<h2>⚡ Meter Control</h2>
+<div class="caption">ElMeasure LG 6400P</div>
+<hr class="divider">
+
+<label>Live refresh interval</label>
+<input id="refreshSeconds" type="range" min="2" max="30" value="2" step="1">
+<div><span id="refreshValue">2</span> seconds</div>
+
+<hr class="divider">
+<h3>Warning Limits</h3>
+
+<label>Maximum current (A)</label>
+<input id="currentLimit" type="number" min="0" value="50" step="1">
+
+<label>Voltage low limit (V)</label>
+<input id="voltageLow" type="number" min="0" value="220" step="1">
+
+<label>Voltage high limit (V)</label>
+<input id="voltageHigh" type="number" min="0" value="250" step="1">
+
+<label>Frequency low limit (Hz)</label>
+<input id="frequencyLow" type="number" min="0" value="49" step="0.1">
+
+<label>Frequency high limit (Hz)</label>
+<input id="frequencyHigh" type="number" min="0" value="51" step="0.1">
+
+<hr class="divider">
+<div class="caption">Warning limits are configurable monitoring values.</div>
+</aside>
+
+<main class="main">
+<h1>⚡ Smart Meter Monitoring Dashboard</h1>
+<div class="caption">Live RS485 meter monitoring • Historical analysis • Raw register data</div>
+
+<div id="connectionStatus"></div>
+
+<div class="tabs">
+<button class="tab-button active" data-tab="live">📡 Live Monitoring</button>
+<button class="tab-button" data-tab="history">📊 Historical Analysis</button>
+<button class="tab-button" data-tab="raw">🧾 Raw Register Data</button>
+</div>
+
+<section id="live" class="tab active">
+<h2>Live Electrical Values</h2>
+
+<div class="grid4">
+<div class="card"><div class="metric-label">Average Current</div><div id="currentAvg" class="metric-value">—</div></div>
+<div class="card"><div class="metric-label">Average Voltage</div><div id="voltageAvg" class="metric-value">—</div></div>
+<div class="card"><div class="metric-label">Frequency</div><div id="frequency" class="metric-value">—</div></div>
+<div class="card"><div class="metric-label">Meter</div><div id="meter" class="metric-value">—</div></div>
+</div>
+
+<hr class="divider">
+<h2>Phase Values</h2>
+
+<div class="phase-grid">
+<div class="card">
+<h3>Current</h3>
+<div class="metric-label">Phase 1</div><div id="current1" class="metric-value">—</div>
+<div class="metric-label">Phase 2</div><div id="current2" class="metric-value">—</div>
+<div class="metric-label">Phase 3</div><div id="current3" class="metric-value">—</div>
+</div>
+
+<div class="card">
+<h3>Voltage</h3>
+<div class="metric-label">Phase 1</div><div id="voltage1" class="metric-value">—</div>
+<div class="metric-label">Phase 2</div><div id="voltage2" class="metric-value">—</div>
+<div class="metric-label">Phase 3</div><div id="voltage3" class="metric-value">—</div>
+</div>
+
+<div class="card">
+<h3>Frequency</h3>
+<div class="metric-label">Frequency</div><div id="frequency2" class="metric-value">—</div>
+<div class="metric-label">Slave ID</div><div id="slaveId" class="metric-value">—</div>
+</div>
+</div>
+
+<hr class="divider">
+<h2>⚠️ Monitoring Alerts</h2>
+<div id="alerts"></div>
+
+<details>
+<summary>View latest raw register values</summary>
+<div id="liveRaw"></div>
+</details>
+</section>
+
+<section id="history" class="tab">
+<h2>Historical Analysis</h2>
+
+<label>Select time period</label>
+<select id="historyRange">
+<option>Last 1 Hour</option>
+<option>Last 24 Hours</option>
+<option>Last 7 Days</option>
+<option>Last 30 Days</option>
+<option>Custom</option>
+</select>
+
+<div id="customDates" class="row" style="display:none;margin-top:15px">
+<div class="card">
+<label>Start date</label><input id="customStartDate" type="date">
+<label>Start time</label><input id="customStartTime" type="time" value="00:00">
+</div>
+<div class="card">
+<label>End date</label><input id="customEndDate" type="date">
+<label>End time</label><input id="customEndTime" type="time">
+</div>
+</div>
+
+<div id="historyOutput" style="margin-top:20px"></div>
+</section>
+
+<section id="raw" class="tab">
+<h2>🧾 Raw Register History</h2>
+<div class="caption">Each row represents one meter reading. Every received register is stored as a separate column.</div>
+<div id="rawOutput"></div>
+</section>
+</main>
+</div>
+
+<script>
+const SUPABASE_URL = "https://bllvzcbckxgxicbnruow.supabase.co/rest/v1/meter_readings";
+const SUPABASE_KEY = "sb_publishable_pizPmISUSSey9AeMvdXz3A_7wYwNf6x";
+const HEADERS = {"apikey": SUPABASE_KEY,"Content-Type":"application/json"};
+
+const REG_CURRENT_1=2998, REG_CURRENT_2=3000, REG_CURRENT_3=3002, REG_CURRENT_AVG=3008;
+const REG_VOLTAGE_1=3026, REG_VOLTAGE_2=3028, REG_VOLTAGE_3=3030, REG_VOLTAGE_AVG=3034;
+const REG_FREQUENCY=3108;
+
+let latestRow=null;
+let historyRows=[];
+let totalRecords=0;
+let sampled=false;
+let charts={};
+
+function safeFloat(value){
+    try{
+        if(value===null || value===undefined || value==="") return null;
+        value=Number(value);
+        if(!Number.isFinite(value)) return null;
+        return value;
+    }catch(e){return null;}
+}
+
+function getRegister(values,register){
+    if(!values) return null;
+    return safeFloat(values[String(register)]);
+}
+
+function parseTimestamp(timestamp){
+    try{return timestamp ? new Date(timestamp) : null;}catch(e){return null;}
+}
+
+async function getLatestData(){
+    const params=new URLSearchParams({
+        select:"id,timestamp,meter,slave_id,values_json",
+        order:"id.desc",limit:"1"
+    });
+    try{
+        const response=await fetch(SUPABASE_URL+"?"+params,{headers:HEADERS});
+        if(!response.ok) throw new Error(await response.text());
+        const rows=await response.json();
+        if(!rows.length) return {row:null,error:null};
+        return {row:rows[0],error:null};
+    }catch(e){return {row:null,error:e.message};}
+}
+
+async function getRecordCount(startIso,endIso){
+    const headers={...HEADERS,"Prefer":"count=exact","Range":"0-0"};
+    const params=new URLSearchParams({
+        select:"id",
+        timestamp:"gte."+startIso
+    });
+    params.append("timestamp","lte."+endIso);
+    try{
+        const response=await fetch(SUPABASE_URL+"?"+params,{headers});
+        if(!response.ok) throw new Error();
+        const range=response.headers.get("Content-Range")||"";
+        if(range.includes("/")){
+            const total=range.split("/").pop();
+            if(total!=="*") return parseInt(total);
+        }
+        return (await response.json()).length;
+    }catch(e){return 0;}
+}
+
+async function fetchAllRows(startIso,endIso,maxRows=null,progressBar=null){
+    let allRows=[],lastId=0,batchSize=5000;
+    while(true){
+        const params=new URLSearchParams({
+            select:"id,timestamp,meter,slave_id,values_json",
+            timestamp:"gte."+startIso
+        });
+        params.append("timestamp","lte."+endIso);
+        params.append("id","gt."+lastId);
+        params.append("order","id.asc");
+        params.append("limit",String(batchSize));
+        try{
+            const response=await fetch(SUPABASE_URL+"?"+params,{headers:HEADERS});
+            if(!response.ok) throw new Error(await response.text());
+            const rows=await response.json();
+            if(!rows.length) break;
+            allRows.push(...rows);
+            lastId=rows[rows.length-1].id;
+            if(progressBar && maxRows){
+                progressBar(Math.min(allRows.length/maxRows,1));
+            }
+            if(rows.length<batchSize) break;
+            if(maxRows && allRows.length>=maxRows){
+                allRows=allRows.slice(0,maxRows);break;
+            }
+        }catch(e){
+            document.getElementById("historyOutput").insertAdjacentHTML("afterbegin",
+                '<div class="error">Error loading historical data: '+escapeHtml(e.message)+'</div>');
+            break;
+        }
+    }
+    return allRows;
+}
+
+async function fetchWindow(startIso,endIso,limit,descending=false){
+    const order=descending?"timestamp.desc,id.desc":"timestamp.asc,id.asc";
+    const params=new URLSearchParams({
+        select:"id,timestamp,meter,slave_id,values_json",
+        timestamp:"gte."+startIso
+    });
+    params.append("timestamp","lte."+endIso);
+    params.append("order",order);
+    params.append("limit",String(limit));
+    try{
+        const response=await fetch(SUPABASE_URL+"?"+params,{headers:HEADERS});
+        if(!response.ok) throw new Error();
+        return await response.json();
+    }catch(e){return [];}
+}
+
+async function fetchSampledRows(startTime,endTime,maxPoints=5000){
+    const totalSeconds=(endTime-startTime)/1000;
+    if(totalSeconds<=0) return [];
+    const numberOfWindows=25;
+    const pointsPerSide=Math.max(1,Math.floor(maxPoints/(numberOfWindows*2)));
+    const collected={};
+    for(let i=0;i<numberOfWindows;i++){
+        const windowStart=new Date(startTime.getTime()+totalSeconds*1000*i/numberOfWindows);
+        const windowEnd=new Date(startTime.getTime()+totalSeconds*1000*(i+1)/numberOfWindows);
+        const first=await fetchWindow(windowStart.toISOString(),windowEnd.toISOString(),pointsPerSide,false);
+        const last=await fetchWindow(windowStart.toISOString(),windowEnd.toISOString(),pointsPerSide,true);
+        [...first,...last].forEach(row=>collected[row.id]=row);
+    }
+    return Object.values(collected).sort((a,b)=>a.id-b.id).slice(0,maxPoints);
+}
+
+async function getHistoricalData(startIso,endIso){
+    const startTime=parseTimestamp(startIso),endTime=parseTimestamp(endIso);
+    const total=await getRecordCount(startIso,endIso);
+    if(total<=100000){
+        return {rows:await fetchAllRows(startIso,endIso),total,sampled:false};
+    }
+    return {rows:await fetchSampledRows(startTime,endTime,5000),total,sampled:true};
+}
+
+function createElectricalData(rows){
+    return rows.map(row=>{
+        const v=row.values_json||{};
+        return {
+            Time:row.timestamp,
+            "Current 1 (A)":getRegister(v,REG_CURRENT_1),
+            "Current 2 (A)":getRegister(v,REG_CURRENT_2),
+            "Current 3 (A)":getRegister(v,REG_CURRENT_3),
+            "Average Current (A)":getRegister(v,REG_CURRENT_AVG),
+            "Voltage 1 (V)":getRegister(v,REG_VOLTAGE_1),
+            "Voltage 2 (V)":getRegister(v,REG_VOLTAGE_2),
+            "Voltage 3 (V)":getRegister(v,REG_VOLTAGE_3),
+            "Average Voltage (V)":getRegister(v,REG_VOLTAGE_AVG),
+            "Frequency (Hz)":getRegister(v,REG_FREQUENCY)
+        };
+    }).sort((a,b)=>new Date(a.Time)-new Date(b.Time));
+}
+
+function createRawData(rows){
+    const set=new Set();
+    rows.forEach(row=>Object.keys(row.values_json||{}).forEach(k=>set.add(String(k))));
+    const regs=[...set].sort((a,b)=>Number(a)-Number(b));
+    return rows.map(row=>{
+        const record={Time:row.timestamp},v=row.values_json||{};
+        regs.forEach(r=>record["R"+r]=safeFloat(v[r]));
+        return record;
+    }).sort((a,b)=>new Date(a.Time)-new Date(b.Time));
+}
+
+function dataframeToCsv(data){
+    if(!data.length) return "";
+    const cols=[...new Set(data.flatMap(r=>Object.keys(r)))];
+    const esc=v=>'"'+String(v??"").replaceAll('"','""')+'"';
+    return cols.map(esc).join(",")+"\n"+
+        data.map(r=>cols.map(c=>esc(r[c])).join(",")).join("\n");
+}
+
+function downloadCsv(data,fileName){
+    const blob=new Blob([dataframeToCsv(data)],{type:"text/csv;charset=utf-8"});
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);a.download=fileName;a.click();
+    URL.revokeObjectURL(a.href);
+}
+
+function escapeHtml(v){
+    return String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
+}
+
+function fmt(v,unit=""){
+    return v===null || v===undefined ? "—" : Number(v).toFixed(2)+" "+unit;
+}
+
+function renderTable(data,maxRows=10000){
+    if(!data.length) return '<div class="info">No data available.</div>';
+    const cols=[...new Set(data.flatMap(r=>Object.keys(r)))];
+    const rows=data.slice(0,maxRows);
+    return '<div class="table-wrap"><table><thead><tr>'+cols.map(c=>"<th>"+escapeHtml(c)+"</th>").join("")+
+        "</tr></thead><tbody>"+rows.map(r=>"<tr>"+cols.map(c=>"<td>"+escapeHtml(r[c]===null||r[c]===undefined?"":r[c])+"</td>").join("")+"</tr>").join("")+
+        "</tbody></table></div>";
+}
+
+function updateLive(row,error){
+    const status=document.getElementById("connectionStatus");
+    if(error){
+        status.innerHTML='<div class="error">Supabase connection error: '+escapeHtml(error)+'</div>';
+        latestRow=null;updateLiveValues({});return;
+    }
+    if(!row){
+        status.innerHTML='<div class="warning">No meter data received yet.</div>';
+        latestRow=null;updateLiveValues({});return;
+    }
+    latestRow=row;
+    const values=row.values_json||{};
+    updateLiveValues(values);
+    const last=parseTimestamp(row.timestamp);
+    if(last){
+        const age=Math.max(0,Math.floor((Date.now()-last.getTime())/1000));
+        const text=age<=10?"🟢 LIVE":age<=30?"🟡 DELAYED":"🔴 STALE";
+        status.innerHTML='<div class="info">'+text+' • Last reading: '+last.toLocaleString('en-GB')+' • '+age+' seconds ago</div>';
+    }
+}
+
+function updateLiveValues(v){
+    const ids=[
+        ["currentAvg",getRegister(v,REG_CURRENT_AVG),"A"],
+        ["voltageAvg",getRegister(v,REG_VOLTAGE_AVG),"V"],
+        ["frequency",getRegister(v,REG_FREQUENCY),"Hz"],
+        ["current1",getRegister(v,REG_CURRENT_1),"A"],
+        ["current2",getRegister(v,REG_CURRENT_2),"A"],
+        ["current3",getRegister(v,REG_CURRENT_3),"A"],
+        ["voltage1",getRegister(v,REG_VOLTAGE_1),"V"],
+        ["voltage2",getRegister(v,REG_VOLTAGE_2),"V"],
+        ["voltage3",getRegister(v,REG_VOLTAGE_3),"V"],
+        ["frequency2",getRegister(v,REG_FREQUENCY),"Hz"]
+    ];
+    ids.forEach(([id,val,u])=>document.getElementById(id).textContent=fmt(val,u));
+    document.getElementById("meter").textContent=latestRow?.meter||"—";
+    document.getElementById("slaveId").textContent=latestRow?.slave_id??"—";
+    renderAlerts(v);
+    document.getElementById("liveRaw").innerHTML=Object.keys(v).length?
+        renderTable(Object.keys(v).map(k=>({Register:Number(k),Value:safeFloat(v[k])})),10000):
+        '<div class="info">No raw register data available.</div>';
+}
+
+function renderAlerts(v){
+    const ca=getRegister(v,REG_CURRENT_AVG),va=getRegister(v,REG_VOLTAGE_AVG),f=getRegister(v,REG_FREQUENCY);
+    const cl=Number(document.getElementById("currentLimit").value);
+    const vl=Number(document.getElementById("voltageLow").value);
+    const vh=Number(document.getElementById("voltageHigh").value);
+    const fl=Number(document.getElementById("frequencyLow").value);
+    const fh=Number(document.getElementById("frequencyHigh").value);
+    const alerts=[];
+    if(ca!==null && ca>cl) alerts.push("Average current is above "+cl.toFixed(1)+" A.");
+    if(va!==null){
+        if(va<vl) alerts.push("Average voltage is below "+vl.toFixed(1)+" V.");
+        else if(va>vh) alerts.push("Average voltage is above "+vh.toFixed(1)+" V.");
+    }
+    if(f!==null){
+        if(f<fl) alerts.push("Frequency is below "+fl.toFixed(1)+" Hz.");
+        else if(f>fh) alerts.push("Frequency is above "+fh.toFixed(1)+" Hz.");
+    }
+    document.getElementById("alerts").innerHTML=alerts.length?
+        alerts.map(a=>'<div class="warning">'+escapeHtml(a)+'</div>').join(""):
+        '<div class="success">No configured monitoring limits exceeded.</div>';
+}
+
+function rangeTimes(){
+    const now=new Date(),option=document.getElementById("historyRange").value;
+    let start=new Date(now),end=new Date(now);
+    if(option==="Last 1 Hour") start.setHours(start.getHours()-1);
+    else if(option==="Last 24 Hours") start.setHours(start.getHours()-24);
+    else if(option==="Last 7 Days") start.setDate(start.getDate()-7);
+    else if(option==="Last 30 Days") start.setDate(start.getDate()-30);
+    else{
+        const sd=document.getElementById("customStartDate").value;
+        const st=document.getElementById("customStartTime").value;
+        const ed=document.getElementById("customEndDate").value;
+        const et=document.getElementById("customEndTime").value;
+        start=new Date(sd+"T"+st+":00Z");end=new Date(ed+"T"+et+":00Z");
+    }
+    if(option!=="Custom"){
+        end.setSeconds(0,0);
+        const duration=now-start;
+        start=new Date(end.getTime()-duration);
+    }
+    return {start,end};
+}
+
+async function loadHistory(){
+    const out=document.getElementById("historyOutput");
+    out.innerHTML='<div class="info">Loading historical data...</div>';
+    const {start,end}=rangeTimes();
+    if(start>=end){out.innerHTML='<div class="error">Start time must be before end time.</div>';return;}
+    const result=await getHistoricalData(start.toISOString(),end.toISOString());
+    historyRows=result.rows;totalRecords=result.total;sampled=result.sampled;
+    if(!totalRecords){out.innerHTML='<div class="info">No records found for the selected period.</div>';return;}
+    const electrical=createElectricalData(historyRows);
+    let html=result.sampled?
+        '<div class="info">'+result.total.toLocaleString()+' readings exist in this period. Showing approximately '+historyRows.length.toLocaleString()+' representative readings for dashboard performance.</div>':
+        '<div class="success">'+result.total.toLocaleString()+' readings loaded.</div>';
+    if(!electrical.length){out.innerHTML=html+'<div class="warning">No valid electrical values found.</div>';return;}
+
+    const nums=key=>electrical.map(r=>r[key]).filter(v=>v!==null&&Number.isFinite(v));
+    const stats=key=>{
+        const a=nums(key);return a.length?{avg:a.reduce((x,y)=>x+y,0)/a.length,min:Math.min(...a),max:Math.max(...a)}:null;
+    };
+    const ac=stats("Average Current (A)"),av=stats("Average Voltage (V)"),af=stats("Frequency (Hz)");
+    html+='<h2>Summary</h2><div class="grid3">';
+    [["Average Current",ac,"A"],["Average Voltage",av,"V"],["Average Frequency",af,"Hz"]].forEach(([name,s,u])=>{
+        html+='<div class="card"><div class="metric-label">'+name+'</div><div class="metric-value">'+(s?s.avg.toFixed(2)+" "+u:"—")+'</div><div class="small">'+(s?"Min: "+s.min.toFixed(2)+" "+u+" | Max: "+s.max.toFixed(2)+" "+u:"No data")+'</div></div>';
+    });
+    html+='</div>';
+    html+='<h2>Current Trend</h2><div class="chart-box"><canvas id="currentChart"></canvas></div>';
+    html+='<h2>Voltage Trend</h2><div class="chart-box"><canvas id="voltageChart"></canvas></div>';
+    html+='<h2>Frequency Trend</h2><div class="chart-box"><canvas id="frequencyChart"></canvas></div>';
+    html+='<details><summary>View electrical history</summary>'+renderTable(electrical)+'</details>';
+    html+='<button id="downloadElectrical">⬇️ Download Electrical CSV</button>';
+    html+='<details><summary>Register information</summary>'+
+        '<p>The dashboard currently displays only registers verified from the working meter project.</p>'+
+        '<p>Current: 2998, 3000, 3002, 3008</p>'+
+        '<p>Voltage: 3026, 3028, 3030, 3034</p>'+
+        '<p>Frequency: 3108</p>'+
+        '<p>Power, Energy and Power Factor are intentionally not displayed until their exact register mapping is verified.</p></details>';
+    out.innerHTML=html;
+
+    document.getElementById("downloadElectrical").onclick=()=>downloadCsv(electrical,"meter_electrical_history.csv");
+
+    let chartData=electrical.slice();
+    if(chartData.length>3000){
+        const step=Math.ceil(chartData.length/3000);
+        chartData=chartData.filter((_,i)=>i%step===0);
+    }
+    const labels=chartData.map(r=>new Date(r.Time).toLocaleString());
+    const makeDatasets=(keys)=>keys.map(k=>({label:k,data:chartData.map(r=>r[k]),spanGaps:true}));
+    Object.values(charts).forEach(c=>c?.destroy());
+    charts.current=new Chart(document.getElementById("currentChart"),{type:"line",data:{labels,datasets:makeDatasets(["Current 1 (A)","Current 2 (A)","Current 3 (A)","Average Current (A)"])},options:{responsive:true,maintainAspectRatio:false}});
+    charts.voltage=new Chart(document.getElementById("voltageChart"),{type:"line",data:{labels,datasets:makeDatasets(["Voltage 1 (V)","Voltage 2 (V)","Voltage 3 (V)","Average Voltage (V)"])},options:{responsive:true,maintainAspectRatio:false}});
+    charts.frequency=new Chart(document.getElementById("frequencyChart"),{type:"line",data:{labels,datasets:makeDatasets(["Frequency (Hz)"])},options:{responsive:true,maintainAspectRatio:false}});
+}
+
+async function loadRaw(){
+    const out=document.getElementById("rawOutput");
+    if(!historyRows.length){
+        const now=new Date(),start=new Date(now.getTime()-3600000);
+        const result=await getHistoricalData(start.toISOString(),now.toISOString());
+        historyRows=result.rows;totalRecords=result.total;sampled=result.sampled;
+    }
+    if(!historyRows.length){out.innerHTML='<div class="info">No raw register data available for the selected period.</div>';return;}
+    const raw=createRawData(historyRows);
+    let html=sampled?
+        '<div class="warning">This raw preview uses representative readings because the selected period contains a large number of records.</div>':
+        '<div class="success">Complete raw data loaded: '+raw.length.toLocaleString()+' readings.</div>';
+    html+=renderTable(raw,10000);
+    if(raw.length>10000) html+='<div class="caption">Showing first 10,000 rows of '+raw.length.toLocaleString()+' loaded rows.</div>';
+    html+='<button id="downloadRaw">⬇️ Download Loaded Raw Register CSV</button>';
+    html+='<hr class="divider"><h2>Complete Raw History</h2>';
+    if(totalRecords<=50000){
+        html+='<p>The selected period is small enough to load the complete raw register history.</p>';
+        html+='<button id="loadCompleteRaw">🔄 Load Complete Raw History</button><div id="completeRaw"></div>';
+    }else{
+        html+='<div class="info">The selected period contains '+totalRecords.toLocaleString()+' readings. Loading every register from a very large period into the browser can consume a lot of memory.</div>';
+        html+='<p>For large periods, use the raw preview or select a smaller period such as 1 hour or 24 hours for a complete raw export.</p>';
+    }
+    out.innerHTML=html;
+    document.getElementById("downloadRaw").onclick=()=>downloadCsv(raw,"meter_raw_register_history.csv");
+    const btn=document.getElementById("loadCompleteRaw");
+    if(btn) btn.onclick=async()=>{
+        const {start,end}=rangeTimes();
+        const area=document.getElementById("completeRaw");
+        area.innerHTML='<div class="info">Loading complete raw history...</div>';
+        const complete=await fetchAllRows(start.toISOString(),end.toISOString());
+        if(complete.length){
+            const d=createRawData(complete);
+            area.innerHTML='<div class="success">Loaded '+d.length.toLocaleString()+' complete meter readings.</div>'+renderTable(d,10000)+'<button id="downloadComplete">⬇️ Download Complete Raw CSV</button>';
+            document.getElementById("downloadComplete").onclick=()=>downloadCsv(d,"complete_meter_raw_history.csv");
+        }
+    };
+}
+
+document.querySelectorAll(".tab-button").forEach(btn=>{
+    btn.onclick=()=>{
+        document.querySelectorAll(".tab-button").forEach(b=>b.classList.remove("active"));
+        document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        if(btn.dataset.tab==="history" && !historyRows.length) loadHistory();
+        if(btn.dataset.tab==="raw") loadRaw();
+    };
+});
+
+document.getElementById("refreshSeconds").oninput=e=>document.getElementById("refreshValue").textContent=e.target.value;
+document.getElementById("historyRange").onchange=()=>{
+    document.getElementById("customDates").style.display=document.getElementById("historyRange").value==="Custom"?"grid":"none";
+    loadHistory();
+};
+["customStartDate","customStartTime","customEndDate","customEndTime"].forEach(id=>document.getElementById(id).onchange=loadHistory);
+["currentLimit","voltageLow","voltageHigh","frequencyLow","frequencyHigh"].forEach(id=>document.getElementById(id).oninput=()=>latestRow&&renderAlerts(latestRow.values_json||{}));
+
+const now=new Date(),y=now.getFullYear(),m=String(now.getMonth()+1).padStart(2,"0"),d=String(now.getDate()).padStart(2,"0");
+document.getElementById("customStartDate").value=y+"-"+m+"-"+d;
+document.getElementById("customEndDate").value=y+"-"+m+"-"+d;
+document.getElementById("customStartDate").value=new Date(now.getTime()-86400000).toISOString().slice(0,10);
+document.getElementById("customEndTime").value=now.toTimeString().slice(0,5);
+
+async function refreshLive(){
+    const result=await getLatestData();
+    updateLive(result.row,result.error);
+}
+refreshLive();
+setInterval(refreshLive,2000);
+</script>
+</body>
+</html>
